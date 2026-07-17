@@ -19,14 +19,10 @@ class NetworkSettingsV1Page extends StatefulWidget {
 
 class _NetworkSettingsV1PageState extends State<NetworkSettingsV1Page>
     with ProvisionDisconnectMixin<NetworkSettingsV1Page> {
-  static const _networkLabels = ['Ethernet', 'WiFi'];
-
-  int _networkType = 0;
   int _securityType = 0;
   int _eapType = 0;
   bool _verifyServer = false;
   bool _wifiDhcp = true;
-  bool _ethDhcp = true;
   bool _loading = true;
 
   String _caPath = '';
@@ -42,10 +38,6 @@ class _NetworkSettingsV1PageState extends State<NetworkSettingsV1Page>
   final _wifiMaskCtrl = TextEditingController();
   final _wifiGwCtrl = TextEditingController();
   final _wifiDnsCtrl = TextEditingController();
-  final _ethIpCtrl = TextEditingController();
-  final _ethMaskCtrl = TextEditingController();
-  final _ethGwCtrl = TextEditingController();
-  final _ethDnsCtrl = TextEditingController();
 
   @override
   Mini02DeviceSession get provisionSession => widget.session;
@@ -70,19 +62,12 @@ class _NetworkSettingsV1PageState extends State<NetworkSettingsV1Page>
     _wifiMaskCtrl.dispose();
     _wifiGwCtrl.dispose();
     _wifiDnsCtrl.dispose();
-    _ethIpCtrl.dispose();
-    _ethMaskCtrl.dispose();
-    _ethGwCtrl.dispose();
-    _ethDnsCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
     try {
       await runProvisionTask(context, () async {
-        _networkType = readU8(
-          await readParam(widget.session, Mini02ParamsKey.networkType),
-        ).clamp(0, 1);
         _securityType = readU8(
           await readParam(widget.session, Mini02ParamsKey.wifiSecurityType),
         );
@@ -110,10 +95,6 @@ class _NetworkSettingsV1PageState extends State<NetworkSettingsV1Page>
         _wifiDhcp = readU8(
           await readParam(widget.session, Mini02ParamsKey.wifiDhcp),
         ) == 1;
-        _ethDhcp = readU8(
-          await readParam(widget.session, Mini02ParamsKey.ethernetDhcp),
-        ) == 1;
-
         final wifiIp = parseIpInfo(
           await readParam(widget.session, Mini02ParamsKey.wifiIpInfo),
         );
@@ -121,14 +102,6 @@ class _NetworkSettingsV1PageState extends State<NetworkSettingsV1Page>
         _wifiMaskCtrl.text = wifiIp.mask;
         _wifiGwCtrl.text = wifiIp.gateway;
         _wifiDnsCtrl.text = wifiIp.dns;
-
-        final ethIp = parseIpInfo(
-          await readParam(widget.session, Mini02ParamsKey.ethernetIpInfo),
-        );
-        _ethIpCtrl.text = ethIp.ip;
-        _ethMaskCtrl.text = ethIp.mask;
-        _ethGwCtrl.text = ethIp.gateway;
-        _ethDnsCtrl.text = ethIp.dns;
 
         if (mounted) setState(() => _loading = false);
       });
@@ -169,8 +142,14 @@ class _NetworkSettingsV1PageState extends State<NetworkSettingsV1Page>
     }
   }
 
+  Future<void> _requireWrite(Future<bool> action) async {
+    if (!await action) {
+      throw Mini02BleException('Network setup failed');
+    }
+  }
+
   Future<void> _save() async {
-    if (_networkType == 1 && _isEnterprise) {
+    if (_isEnterprise) {
       if (!_isTls && _verifyServer && _caPath.isEmpty) {
         showProvisionSnack(context, 'CA certificate file is required');
         return;
@@ -189,148 +168,98 @@ class _NetworkSettingsV1PageState extends State<NetworkSettingsV1Page>
 
     try {
       await runProvisionTask(context, () async {
-        final tasks = <Future<bool>>[];
-        if (_networkType == 1) {
-          tasks.add(
+        final session = widget.session;
+
+        await _requireWrite(
+          writeParam(session, Mini02ParamsKey.wifiSecurityType, [_securityType]),
+        );
+        if (!_wifiDhcp) {
+          await _requireWrite(
             writeParam(
-              widget.session,
-              Mini02ParamsKey.wifiSecurityType,
-              [_securityType],
+              session,
+              Mini02ParamsKey.wifiIpInfo,
+              encodeIpInfo(
+                IpInfo(
+                  ip: _wifiIpCtrl.text.trim(),
+                  mask: _wifiMaskCtrl.text.trim(),
+                  gateway: _wifiGwCtrl.text.trim(),
+                  dns: _wifiDnsCtrl.text.trim(),
+                ),
+              ),
             ),
           );
-          if (_securityType == 0) {
-            tasks.addAll([
-              writeString(
-                widget.session,
-                Mini02ParamsKey.wifiSsid,
-                _ssidCtrl.text.trim(),
-              ),
-              writeString(
-                widget.session,
-                Mini02ParamsKey.wifiPassword,
-                _wifiPwdCtrl.text,
-              ),
-            ]);
-          } else {
-            tasks.add(
-              writeString(
-                widget.session,
-                Mini02ParamsKey.wifiSsid,
-                _ssidCtrl.text.trim(),
-              ),
-            );
-            if (!_isTls) {
-              tasks.addAll([
-                widget.session.setWifiEapUsername(_eapUsernameCtrl.text.trim()),
-                widget.session.setWifiEapPassword(_eapPwdCtrl.text),
-                widget.session.setWifiEapVerifyService(_verifyServer ? 1 : 0),
-              ]);
-              if (_verifyServer) {
-                final caBytes = await readCertFileBytes(_caPath);
-                if (caBytes == null) {
-                  throw Mini02BleException('Failed to read CA certificate file');
-                }
-                tasks.add(widget.session.setWifiCaBytes(caBytes));
-              }
-            } else {
-              tasks.add(
-                widget.session.setWifiEapDomainId(_domainIdCtrl.text.trim()),
-              );
-              final caBytes = await readCertFileBytes(_caPath);
-              final certBytes = await readCertFileBytes(_clientCertPath);
-              final keyBytes = await readCertFileBytes(_clientKeyPath);
-              if (caBytes == null ||
-                  certBytes == null ||
-                  keyBytes == null) {
-                throw Mini02BleException('Failed to read certificate files');
-              }
-              tasks.addAll([
-                widget.session.setWifiCaBytes(caBytes),
-                widget.session.setWifiClientCertBytes(certBytes),
-                widget.session.setWifiClientKeyBytes(keyBytes),
-              ]);
-            }
-          }
-          tasks.add(widget.session.setWifiDhcp(_wifiDhcp ? 1 : 0));
-          if (!_wifiDhcp) {
-            tasks.add(
-              writeParam(
-                widget.session,
-                Mini02ParamsKey.wifiIpInfo,
-                encodeIpInfo(
-                  IpInfo(
-                    ip: _wifiIpCtrl.text.trim(),
-                    mask: _wifiMaskCtrl.text.trim(),
-                    gateway: _wifiGwCtrl.text.trim(),
-                    dns: _wifiDnsCtrl.text.trim(),
-                  ),
-                ),
-              ),
-            );
-          }
-          tasks.add(widget.session.setWifiEapType(_eapType));
-        } else {
-          tasks.add(widget.session.setEthernetDhcp(_ethDhcp ? 1 : 0));
-          if (!_ethDhcp) {
-            tasks.add(
-              writeParam(
-                widget.session,
-                Mini02ParamsKey.ethernetIpInfo,
-                encodeIpInfo(
-                  IpInfo(
-                    ip: _ethIpCtrl.text.trim(),
-                    mask: _ethMaskCtrl.text.trim(),
-                    gateway: _ethGwCtrl.text.trim(),
-                    dns: _ethDnsCtrl.text.trim(),
-                  ),
-                ),
-              ),
-            );
-          }
         }
-        tasks.add(widget.session.setNetworkType(_networkType));
+        await _requireWrite(session.setWifiDhcp(_wifiDhcp ? 1 : 0));
+        await _requireWrite(session.setWifiEapType(_eapType));
 
-        final results = await Future.wait(tasks);
-        if (results.any((ok) => !ok)) {
-          throw Mini02BleException('Network setup failed');
+        if (_securityType == 0) {
+          await _requireWrite(
+            writeString(session, Mini02ParamsKey.wifiSsid, _ssidCtrl.text.trim()),
+          );
+          await _requireWrite(
+            writeString(session, Mini02ParamsKey.wifiPassword, _wifiPwdCtrl.text),
+          );
+        } else if (!_isTls) {
+          await _requireWrite(
+            writeString(session, Mini02ParamsKey.wifiSsid, _ssidCtrl.text.trim()),
+          );
+          await _requireWrite(
+            session.setWifiEapUsername(_eapUsernameCtrl.text.trim()),
+          );
+          await _requireWrite(session.setWifiEapPassword(_eapPwdCtrl.text));
+          await _requireWrite(
+            session.setWifiEapVerifyService(_verifyServer ? 1 : 0),
+          );
+          if (_verifyServer) {
+            final caBytes = await readCertFileBytes(_caPath);
+            if (caBytes == null) {
+              throw Mini02BleException('Failed to read CA certificate file');
+            }
+            await _requireWrite(session.setWifiCaBytes(caBytes));
+          }
+        } else {
+          await _requireWrite(
+            writeString(session, Mini02ParamsKey.wifiSsid, _ssidCtrl.text.trim()),
+          );
+          await _requireWrite(
+            session.setWifiEapDomainId(_domainIdCtrl.text.trim()),
+          );
+          final caBytes = await readCertFileBytes(_caPath);
+          final certBytes = await readCertFileBytes(_clientCertPath);
+          final keyBytes = await readCertFileBytes(_clientKeyPath);
+          if (caBytes == null || certBytes == null || keyBytes == null) {
+            throw Mini02BleException('Failed to read certificate files');
+          }
+          await _requireWrite(session.setWifiCaBytes(caBytes));
+          await _requireWrite(session.setWifiClientCertBytes(certBytes));
+          await _requireWrite(session.setWifiClientKeyBytes(keyBytes));
         }
 
         if (!mounted) return;
         showProvisionSnack(context, 'Setup succeed!');
-        Navigator.of(context).pop({
-          'success': true,
-          'networkType': _networkType,
-        });
+        Navigator.of(context).pop({'success': true});
       });
     } on Mini02BleException catch (e) {
       showProvisionSnack(context, e.message);
     }
   }
 
-  Widget _ipFields({
-    required TextEditingController ip,
-    required TextEditingController mask,
-    required TextEditingController gw,
-    required TextEditingController dns,
-  }) {
+  Widget _ipFields() {
     return Column(
       children: [
-        SettingsWideTextField(controller: ip, label: 'IP'),
+        SettingsWideTextField(controller: _wifiIpCtrl, label: 'IP'),
         const SettingsDivider(),
-        SettingsWideTextField(controller: mask, label: 'Mask'),
+        SettingsWideTextField(controller: _wifiMaskCtrl, label: 'Mask'),
         const SettingsDivider(),
-        SettingsWideTextField(controller: gw, label: 'Gateway'),
+        SettingsWideTextField(controller: _wifiGwCtrl, label: 'Gateway'),
         const SettingsDivider(),
-        SettingsWideTextField(controller: dns, label: 'DNS'),
+        SettingsWideTextField(controller: _wifiDnsCtrl, label: 'DNS'),
       ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isWifi = _networkType == 1;
-    final dhcp = isWifi ? _wifiDhcp : _ethDhcp;
-
     return DetailScaffold(
       title: 'Network Settings',
       showSave: !_loading,
@@ -341,143 +270,106 @@ class _NetworkSettingsV1PageState extends State<NetworkSettingsV1Page>
               padding: const EdgeInsets.all(10),
               children: [
                 SettingsCard(
-                  child: SettingsNavRow(
-                    title: 'Network Type',
-                    trailing: _networkLabels[_networkType],
-                    onTap: () async {
-                      final picked = await showBottomPicker(
-                        context: context,
-                        options: _networkLabels,
-                        selectedIndex: _networkType,
-                      );
-                      if (picked != null) {
-                        setState(() => _networkType = picked);
-                      }
-                    },
-                  ),
-                ),
-                if (isWifi) ...[
-                  SettingsCard(
-                    child: Column(
-                      children: [
-                        SettingsNavRow(
-                          title: 'Security',
-                          trailing: _securityType == 0 ? 'Personal' : 'Enterprise',
-                          onTap: () async {
-                            final picked = await showBottomPicker(
-                              context: context,
-                              options: const ['Personal', 'Enterprise'],
-                              selectedIndex: _securityType,
-                            );
-                            if (picked != null) {
-                              setState(() => _securityType = picked);
-                            }
-                          },
-                        ),
+                  child: Column(
+                    children: [
+                      SettingsNavRow(
+                        title: 'Security',
+                        trailing: _securityType == 0 ? 'Personal' : 'Enterprise',
+                        onTap: () async {
+                          final picked = await showBottomPicker(
+                            context: context,
+                            options: const ['Personal', 'Enterprise'],
+                            selectedIndex: _securityType,
+                          );
+                          if (picked != null) {
+                            setState(() => _securityType = picked);
+                          }
+                        },
+                      ),
+                      const SettingsDivider(),
+                      SettingsWideTextField(
+                        controller: _ssidCtrl,
+                        label: 'SSID',
+                      ),
+                      if (_securityType == 0) ...[
                         const SettingsDivider(),
                         SettingsWideTextField(
-                          controller: _ssidCtrl,
-                          label: 'SSID',
+                          controller: _wifiPwdCtrl,
+                          label: 'Password',
+                          obscureText: true,
                         ),
-                        if (_securityType == 0) ...[
+                      ],
+                      if (_isEnterprise) ...[
+                        const SettingsDivider(),
+                        SettingsNavRow(
+                          title: 'EAP Type',
+                          trailing: eapTypeOptions[_eapType],
+                          onTap: _pickEapType,
+                        ),
+                        if (!_isTls) ...[
                           const SettingsDivider(),
                           SettingsWideTextField(
-                            controller: _wifiPwdCtrl,
-                            label: 'Password',
+                            controller: _eapUsernameCtrl,
+                            label: 'EAP Username',
+                          ),
+                          const SettingsDivider(),
+                          SettingsWideTextField(
+                            controller: _eapPwdCtrl,
+                            label: 'EAP Password',
                             obscureText: true,
                           ),
-                        ],
-                        if (_isEnterprise) ...[
                           const SettingsDivider(),
-                          SettingsNavRow(
-                            title: 'EAP Type',
-                            trailing: eapTypeOptions[_eapType],
-                            onTap: _pickEapType,
+                          SettingsSwitchRow(
+                            label: 'Verify Server',
+                            value: _verifyServer,
+                            onChanged: (v) =>
+                                setState(() => _verifyServer = v),
                           ),
-                          if (!_isTls) ...[
-                            const SettingsDivider(),
-                            SettingsWideTextField(
-                              controller: _eapUsernameCtrl,
-                              label: 'EAP Username',
-                            ),
-                            const SettingsDivider(),
-                            SettingsWideTextField(
-                              controller: _eapPwdCtrl,
-                              label: 'EAP Password',
-                              obscureText: true,
-                            ),
-                            const SettingsDivider(),
-                            SettingsSwitchRow(
-                              label: 'Verify Server',
-                              value: _verifyServer,
-                              onChanged: (v) =>
-                                  setState(() => _verifyServer = v),
-                            ),
-                          ],
-                          if (_isTls) ...[
-                            const SettingsDivider(),
-                            SettingsWideTextField(
-                              controller: _domainIdCtrl,
-                              label: 'Domain ID',
-                            ),
-                          ],
-                          if (_isTls || _verifyServer) ...[
-                            const SettingsDivider(),
-                            CertFileSelectRow(
-                              label: 'CA Certificate',
-                              fileName: fileNameOf(_caPath),
-                              onSelect: _pickCaFile,
-                            ),
-                          ],
-                          if (_isTls) ...[
-                            const SettingsDivider(),
-                            CertFileSelectRow(
-                              label: 'Client Certificate',
-                              fileName: fileNameOf(_clientCertPath),
-                              onSelect: _pickClientCertFile,
-                            ),
-                            const SettingsDivider(),
-                            CertFileSelectRow(
-                              label: 'Client Key',
-                              fileName: fileNameOf(_clientKeyPath),
-                              onSelect: _pickClientKeyFile,
-                            ),
-                          ],
+                        ],
+                        if (_isTls) ...[
+                          const SettingsDivider(),
+                          SettingsWideTextField(
+                            controller: _domainIdCtrl,
+                            label: 'Domain ID',
+                          ),
+                        ],
+                        if (_isTls || _verifyServer) ...[
+                          const SettingsDivider(),
+                          CertFileSelectRow(
+                            label: 'CA Certificate',
+                            fileName: fileNameOf(_caPath),
+                            onSelect: _pickCaFile,
+                          ),
+                        ],
+                        if (_isTls) ...[
+                          const SettingsDivider(),
+                          CertFileSelectRow(
+                            label: 'Client Certificate',
+                            fileName: fileNameOf(_clientCertPath),
+                            onSelect: _pickClientCertFile,
+                          ),
+                          const SettingsDivider(),
+                          CertFileSelectRow(
+                            label: 'Client Key',
+                            fileName: fileNameOf(_clientKeyPath),
+                            onSelect: _pickClientKeyFile,
+                          ),
                         ],
                       ],
-                    ),
+                    ],
                   ),
-                ],
+                ),
                 SettingsCard(
                   child: Column(
                     children: [
                       SettingsSwitchRow(
                         label: 'DHCP',
-                        value: dhcp,
-                        onChanged: (v) => setState(() {
-                          if (isWifi) {
-                            _wifiDhcp = v;
-                          } else {
-                            _ethDhcp = v;
-                          }
-                        }),
+                        value: _wifiDhcp,
+                        onChanged: (v) => setState(() => _wifiDhcp = v),
                       ),
-                      if (!dhcp) ...[
+                      if (!_wifiDhcp) ...[
                         const SettingsDivider(),
-                        if (isWifi)
-                          _ipFields(
-                            ip: _wifiIpCtrl,
-                            mask: _wifiMaskCtrl,
-                            gw: _wifiGwCtrl,
-                            dns: _wifiDnsCtrl,
-                          )
-                        else
-                          _ipFields(
-                            ip: _ethIpCtrl,
-                            mask: _ethMaskCtrl,
-                            gw: _ethGwCtrl,
-                            dns: _ethDnsCtrl,
-                          ),
+                        _ipFields(),
                       ],
                     ],
                   ),

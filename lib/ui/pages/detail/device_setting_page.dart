@@ -8,10 +8,10 @@ import '../../widgets/device_detail/bottom_picker_dialog.dart';
 import '../../widgets/device_detail/settings_widgets.dart';
 import '../add/ble_param_utils.dart' show buildTimezoneLabels, kMini02TxPowerLabels;
 import '../add/provision_common.dart';
+import 'button_reset_page.dart';
 import 'detail_mqtt_common.dart';
 import 'modify_mqtt_page.dart';
-import 'modify_network_v1_page.dart';
-import 'modify_network_v2_page.dart';
+import 'modify_wifi_settings_page.dart';
 import 'ota_page.dart';
 import 'upload_option_page.dart';
 
@@ -159,6 +159,11 @@ class _DeviceSettingPageState extends State<DeviceSettingPage>
               onTap: () => _open(RemoteAdvSettingsPage(device: device)),
             ),
           ],
+          const _SettingsDivider(),
+          _SettingsNavRow(
+            title: 'Reset device by button',
+            onTap: () => _open(ButtonResetPage(device: device)),
+          ),
           const SizedBox(height: 12),
           _SettingsNavRow(
             title: 'OTA',
@@ -292,9 +297,8 @@ class _IndicatorSettingPageState extends State<IndicatorSettingPage>
   @override
   GatewayDevice get device => widget.device;
 
-  bool _sysLed = false;
-  bool _netLed = false;
-  bool _serverLed = false;
+  bool _serverConnectingLed = false;
+  bool _serverConnectedLed = false;
   bool _loading = true;
 
   @override
@@ -308,9 +312,9 @@ class _IndicatorSettingPageState extends State<IndicatorSettingPage>
       final data = await api.read(device, MqttMsgId.READ_MSG_ID_INDICATOR_STATUS);
       if (!mounted) return;
       setState(() {
-        _sysLed = readInt(data?['sys_led']) == 1;
-        _netLed = readInt(data?['net_led']) == 1;
-        _serverLed = readInt(data?['server_led']) == 1;
+        _serverConnectingLed =
+            readInt(data?['server_connecting_led']) == 1;
+        _serverConnectedLed = readInt(data?['server_connected_led']) == 1;
         _loading = false;
       });
     }, onTimeout: () => setState(() => _loading = false));
@@ -319,9 +323,8 @@ class _IndicatorSettingPageState extends State<IndicatorSettingPage>
   Future<void> _save() async {
     await saveWithFeedback(
       () => api.config(device, MqttMsgId.CONFIG_MSG_ID_INDICATOR_STATUS, {
-        'sys_led': _sysLed ? 1 : 0,
-        'net_led': _netLed ? 1 : 0,
-        'server_led': _serverLed ? 1 : 0,
+        'server_connecting_led': _serverConnectingLed ? 1 : 0,
+        'server_connected_led': _serverConnectedLed ? 1 : 0,
       }),
     );
   }
@@ -344,9 +347,10 @@ class _IndicatorSettingPageState extends State<IndicatorSettingPage>
                       vertical: 4,
                     ),
                     child: SettingsSwitchRow(
-                      label: 'System indicator',
-                      value: _sysLed,
-                      onChanged: (v) => setState(() => _sysLed = v),
+                      label: 'Server connecting indicator',
+                      value: _serverConnectingLed,
+                      onChanged: (v) =>
+                          setState(() => _serverConnectingLed = v),
                     ),
                   ),
                 ),
@@ -359,24 +363,9 @@ class _IndicatorSettingPageState extends State<IndicatorSettingPage>
                       vertical: 4,
                     ),
                     child: SettingsSwitchRow(
-                      label: 'Network indicator',
-                      value: _netLed,
-                      onChanged: (v) => setState(() => _netLed = v),
-                    ),
-                  ),
-                ),
-                const _SettingsDivider(),
-                Material(
-                  color: Colors.white,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 4,
-                    ),
-                    child: SettingsSwitchRow(
-                      label: 'Server indicator',
-                      value: _serverLed,
-                      onChanged: (v) => setState(() => _serverLed = v),
+                      label: 'Server connected indicator',
+                      value: _serverConnectedLed,
+                      onChanged: (v) => setState(() => _serverConnectedLed = v),
                     ),
                   ),
                 ),
@@ -671,10 +660,14 @@ class _RemoteDeviceInfoPageState extends State<RemoteDeviceInfoPage>
       (label: 'Hardware version', value: _v('hardware_version')),
       (label: 'Software version', value: _v('software_version')),
       (label: 'WIFI Firmware version', value: _v('firmware_version')),
+      (
+        label: 'WIFI MAC',
+        value: formatMac(
+          _v('wifi_mac').isNotEmpty ? _v('wifi_mac') : device.mac,
+        ),
+      ),
       if (device.isV2)
         (label: 'BLE Firmware version', value: _v('sl_ble_version')),
-      (label: 'WIFI MAC', value: formatMac(device.mac)),
-      (label: 'Ethernet MAC', value: formatMac(_v('eth_mac'))),
       (label: 'BLE MAC', value: formatMac(_v('ble_mac'))),
     ];
 
@@ -1339,11 +1332,7 @@ class _ModifySettingsHubPageState extends State<ModifySettingsHubPage>
         children: [
           _SettingsNavRow(
             title: 'Network settings',
-            onTap: () => _open(
-              device.isV2
-                  ? ModifyNetworkV2Page(device: device)
-                  : ModifyNetworkV1Page(device: device),
-            ),
+            onTap: () => _open(ModifyWifiSettingsPage(device: device)),
           ),
           const _SettingsDivider(),
           _SettingsNavRow(

@@ -18,7 +18,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'MINI32D',
+      title: 'MINI02Flutter',
       theme: AppTheme.materialTheme,
       builder: AppTheme.chromeBuilder,
       home: const SplashPage(),

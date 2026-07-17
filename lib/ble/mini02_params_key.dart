@@ -71,7 +71,7 @@ enum Mini02ParamsKey {
   filterNamePrecise(0x65),
   filterNameReverse(0x66),
   filterNameRules(0x67, isLong: true),
-  reportInterval(0x68),
+  reportInterval(0x69),
 
   // IBEACON
   iBeaconSwitch(0x70),

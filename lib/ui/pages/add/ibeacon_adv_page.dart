@@ -26,6 +26,18 @@ class _IBeaconAdvPageState extends State<IBeaconAdvPage>
   final _intervalCtrl = TextEditingController(text: '100');
   bool _loading = true;
 
+  String _formatUuid(Mini02ParamResult result) {
+    final bytes = result.data;
+    if (bytes.length < 16) {
+      return '';
+    }
+    return bytes
+        .take(16)
+        .map((b) => (b & 0xFF).toRadixString(16).padLeft(2, '0'))
+        .join()
+        .toUpperCase();
+  }
+
   @override
   Mini02DeviceSession get provisionSession => widget.session;
 
@@ -52,7 +64,7 @@ class _IBeaconAdvPageState extends State<IBeaconAdvPage>
         ) == 1;
         _majorCtrl.text = '${readU16(await readParam(widget.session, Mini02ParamsKey.iBeaconMajor))}';
         _minorCtrl.text = '${readU16(await readParam(widget.session, Mini02ParamsKey.iBeaconMinor))}';
-        _uuidCtrl.text = readString(
+        _uuidCtrl.text = _formatUuid(
           await readParam(widget.session, Mini02ParamsKey.iBeaconUuid),
         );
         _intervalCtrl.text = '${readU16(await readParam(widget.session, Mini02ParamsKey.iBeaconAdInterval))}';

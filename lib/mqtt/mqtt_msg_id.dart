@@ -15,9 +15,8 @@ class MqttMsgId {
   static const int CONFIG_MSG_ID_OTA_BLE = 1017;
   static const int CONFIG_MSG_ID_WIFI_SETTINGS = 1020;
   static const int CONFIG_MSG_ID_WIFI_CERT_FILE = 1021;
-  static const int CONFIG_MSG_ID_WIFI_PARAMS = 1023;
-  static const int CONFIG_MSG_ID_NETWORK_TYPE = 1024;
-  static const int CONFIG_MSG_ID_ETHERNET_PARAMS = 1025;
+  static const int CONFIG_MSG_ID_NETWORK_SETTINGS = 1023;
+  static const int CONFIG_MSG_ID_WIFI_PARAMS = CONFIG_MSG_ID_NETWORK_SETTINGS;
   static const int CONFIG_MSG_ID_MQTT_SETTINGS = 1030;
   static const int CONFIG_MSG_ID_MQTT_CERT_FILE = 1031;
   static const int CONFIG_MSG_ID_SCAN_CONFIG = 1040;
@@ -173,9 +172,8 @@ class MqttMsgId {
   static const int READ_MSG_ID_DEVICE_STATUS = 2012;
   static const int READ_MSG_ID_ADV_STATE = 2016;
   static const int READ_MSG_ID_WIFI_SETTINGS = 2020;
-  static const int READ_MSG_ID_WIFI_PARAMS = 2023;
-  static const int READ_MSG_ID_NETWORK_TYPE = 2024;
-  static const int READ_MSG_ID_ETHERNET_PARAMS = 2025;
+  static const int READ_MSG_ID_NETWORK_SETTINGS = 2023;
+  static const int READ_MSG_ID_WIFI_PARAMS = READ_MSG_ID_NETWORK_SETTINGS;
   static const int READ_MSG_ID_MQTT_SETTINGS = 2030;
   static const int READ_MSG_ID_SCAN_CONFIG = 2040;
   static const int READ_MSG_ID_FILTER_RELATIONSHIP = 2041;

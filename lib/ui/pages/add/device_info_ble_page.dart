@@ -54,9 +54,6 @@ class _DeviceInfoBlePageState extends State<DeviceInfoBlePage>
         _fields['WiFi MAC'] = bytesToMac(
           (await widget.session.readWifiMac()).data,
         );
-        _fields['Ethernet MAC'] = bytesToMac(
-          (await widget.session.readEthernetMac()).data,
-        );
         _fields['BLE MAC'] = bytesToMac(
           (await widget.session.readBleMac()).data,
         );

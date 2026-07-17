@@ -28,6 +28,18 @@ class _AdvSettingsPageState extends State<AdvSettingsPage>
   final _intervalCtrl = TextEditingController(text: '100');
   bool _loading = true;
 
+  String _formatUuid(Mini02ParamResult result) {
+    final bytes = result.data;
+    if (bytes.length < 16) {
+      return '';
+    }
+    return bytes
+        .take(16)
+        .map((b) => (b & 0xFF).toRadixString(16).padLeft(2, '0'))
+        .join()
+        .toUpperCase();
+  }
+
   @override
   Mini02DeviceSession get provisionSession => widget.session;
 
@@ -54,14 +66,17 @@ class _AdvSettingsPageState extends State<AdvSettingsPage>
         ) == 1;
         _majorCtrl.text = '${readU16(await readParam(widget.session, Mini02ParamsKey.iBeaconMajor))}';
         _minorCtrl.text = '${readU16(await readParam(widget.session, Mini02ParamsKey.iBeaconMinor))}';
-        _uuidCtrl.text = readString(
+        _uuidCtrl.text = _formatUuid(
           await readParam(widget.session, Mini02ParamsKey.iBeaconUuid),
         );
-        _intervalCtrl.text = '${readU16(await readParam(widget.session, Mini02ParamsKey.iBeaconAdInterval))}';
+        final interval = readU8(
+          await readParam(widget.session, Mini02ParamsKey.iBeaconAdInterval),
+        );
+        _intervalCtrl.text = '${interval == 0 ? 100 : interval}';
         _txPowerIndex = readU8(
           await readParam(widget.session, Mini02ParamsKey.iBeaconTxPower),
         ).clamp(0, kMini02TxPowerLabels.length - 1);
-        _rssi1m = readU8(
+        _rssi1m = readS8(
           await readParam(widget.session, Mini02ParamsKey.iBeaconRssi1M),
         );
         _connectable = readU8(
@@ -88,54 +103,79 @@ class _AdvSettingsPageState extends State<AdvSettingsPage>
   }
 
   Future<void> _save() async {
-    final major = int.tryParse(_majorCtrl.text.trim()) ?? 0;
-    final minor = int.tryParse(_minorCtrl.text.trim()) ?? 0;
-    final interval = int.tryParse(_intervalCtrl.text.trim()) ?? 100;
+    final major = int.tryParse(_majorCtrl.text.trim()) ?? -1;
+    final minor = int.tryParse(_minorCtrl.text.trim()) ?? -1;
+    final interval = int.tryParse(_intervalCtrl.text.trim()) ?? -1;
+    final uuid = _uuidCtrl.text.trim().replaceAll('-', '');
+
+    if (_enabled) {
+      if (major < 0 || major > 65535) {
+        showProvisionSnack(context, 'Major range: 0~65535');
+        return;
+      }
+      if (minor < 0 || minor > 65535) {
+        showProvisionSnack(context, 'Minor range: 0~65535');
+        return;
+      }
+      if (uuid.length != 32 || !RegExp(r'^[0-9a-fA-F]+$').hasMatch(uuid)) {
+        showProvisionSnack(context, 'UUID must be 32 hex characters');
+        return;
+      }
+      if (interval < 1 || interval > 100) {
+        showProvisionSnack(context, 'Adv Interval range: 1~100');
+        return;
+      }
+    }
 
     try {
       await runProvisionTask(context, () async {
-        final results = await Future.wait([
+        final tasks = <Future<bool>>[
           writeParam(
             widget.session,
             Mini02ParamsKey.iBeaconSwitch,
             [_enabled ? 1 : 0],
           ),
-          writeParam(
-            widget.session,
-            Mini02ParamsKey.iBeaconMajor,
-            [(major >> 8) & 0xFF, major & 0xFF],
-          ),
-          writeParam(
-            widget.session,
-            Mini02ParamsKey.iBeaconMinor,
-            [(minor >> 8) & 0xFF, minor & 0xFF],
-          ),
-          writeParam(
-            widget.session,
-            Mini02ParamsKey.iBeaconUuid,
-            _uuidBytes(_uuidCtrl.text.trim()),
-          ),
-          writeParam(
-            widget.session,
-            Mini02ParamsKey.iBeaconAdInterval,
-            [(interval >> 8) & 0xFF, interval & 0xFF],
-          ),
-          writeParam(
-            widget.session,
-            Mini02ParamsKey.iBeaconTxPower,
-            [_txPowerIndex],
-          ),
-          writeParam(
-            widget.session,
-            Mini02ParamsKey.iBeaconRssi1M,
-            [_rssi1m & 0xFF],
-          ),
-          writeParam(
-            widget.session,
-            Mini02ParamsKey.iBeaconConnectable,
-            [_connectable ? 1 : 0],
-          ),
-        ]);
+        ];
+        if (_enabled) {
+          tasks.addAll([
+            writeParam(
+              widget.session,
+              Mini02ParamsKey.iBeaconMajor,
+              [(major >> 8) & 0xFF, major & 0xFF],
+            ),
+            writeParam(
+              widget.session,
+              Mini02ParamsKey.iBeaconMinor,
+              [(minor >> 8) & 0xFF, minor & 0xFF],
+            ),
+            writeParam(
+              widget.session,
+              Mini02ParamsKey.iBeaconUuid,
+              _uuidBytes(uuid),
+            ),
+            writeParam(
+              widget.session,
+              Mini02ParamsKey.iBeaconAdInterval,
+              [interval & 0xFF],
+            ),
+            writeParam(
+              widget.session,
+              Mini02ParamsKey.iBeaconRssi1M,
+              [_rssi1m & 0xFF],
+            ),
+            writeParam(
+              widget.session,
+              Mini02ParamsKey.iBeaconConnectable,
+              [_connectable ? 1 : 0],
+            ),
+            writeParam(
+              widget.session,
+              Mini02ParamsKey.iBeaconTxPower,
+              [_txPowerIndex],
+            ),
+          ]);
+        }
+        final results = await Future.wait(tasks);
         if (results.any((ok) => !ok)) {
           throw Mini02BleException('Adv settings failed');
         }

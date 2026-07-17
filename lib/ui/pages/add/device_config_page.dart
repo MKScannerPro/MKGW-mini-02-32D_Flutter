@@ -50,7 +50,7 @@ class _DeviceConfigPageState extends State<DeviceConfigPage>
     with ProvisionDisconnectMixin<DeviceConfigPage> {
   bool mqttConfigured = false;
   bool networkConfigured = false;
-  int networkType = 0;
+  int networkType = 1;
   MqttConfig? deviceMqttConfig;
   bool _exiting = false;
 
@@ -74,7 +74,6 @@ class _DeviceConfigPageState extends State<DeviceConfigPage>
     if (result?['success'] == true) {
       setState(() {
         networkConfigured = true;
-        networkType = result?['networkType'] as int? ?? networkType;
       });
     }
   }
